@@ -1,7 +1,7 @@
 STOW_DIR := $(HOME)/dotfiles
 TARGET := $(HOME)
 
-PACKAGES := nvim bash tmux git ghostty
+PACKAGES := nvim bash tmux git ghostty claude
 SUBMODULES :=
 STOW_FLAGS := --no-folding --target=$(TARGET)
 

@@ -1,0 +1,204 @@
+#!/bin/sh
+# git-tidy-merge: delete local branches whose pull request is merged.
+#
+# Switches to the default branch, fast-forwards it from origin (pruning deleted
+# remote branches), then deletes local branches whose pull request is merged on
+# GitHub. Works for squash merges, where `git branch -d` can't tell the branch
+# was merged: the merged-PR check through `gh` provides that safety instead.
+#
+# A branch is deleted only if:
+#   - gh finds a merged PR whose head is that branch, and
+#   - the branch has no commits beyond what the PR contained.
+# Claude Code agent leftovers are cleaned up too:
+#   - a worktree under .claude/worktrees/ is removed when it is clean and either
+#     has nothing beyond the default branch or holds a branch deleted above;
+#   - a worktree-agent-* branch is deleted when it has nothing beyond the
+#     default branch (these never get a PR of their own).
+# Other worktrees are never touched. Everything kept is listed with the reason.
+#
+# Usage: git tidy-merge [-n|--dry-run]
+#   (git runs any git-<name> program on PATH as `git <name>`, so
+#   `git-tidy-merge` works too). For help use -h: `git tidy-merge --help`
+#   is caught by git, which looks for a man page instead.
+# Needs: git, and gh authenticated for the repo's host.
+
+set -u
+
+dry_run=0
+case "${1:-}" in
+	-n | --dry-run) dry_run=1 ;;
+	-h | --help)
+		sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	"") ;;
+	*)
+		echo "git-tidy-merge: unknown option: $1 (try -h)" >&2
+		exit 2
+		;;
+esac
+
+die() {
+	echo "git-tidy-merge: $*" >&2
+	exit 1
+}
+
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not inside a git work tree"
+
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+	die "uncommitted changes to tracked files; commit or stash them first"
+fi
+
+# The main checkout, even when run from inside a linked worktree.
+top=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+agent_wt_dir="$top/.claude/worktrees/"
+
+# Default branch: ask GitHub (the source of truth), else origin/HEAD, else main.
+# origin/HEAD is only a local guess and can be stale.
+default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null)
+if [ -z "$default" ]; then
+	default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+fi
+[ -n "$default" ] || default=main
+
+if [ "$dry_run" -eq 1 ]; then
+	echo "dry run: would switch to $default and pull --ff-only --prune"
+	git fetch --quiet --prune origin || die "git fetch failed"
+else
+	git switch --quiet "$default" || die "could not switch to $default"
+	git pull --quiet --ff-only --prune || die "git pull --ff-only on $default failed (see the error above)"
+	git worktree prune
+	echo "on $default at $(git rev-parse --short HEAD)"
+fi
+base="origin/$default"
+
+deleted=""
+kept=""
+removed=""
+
+add_kept() { kept="$kept
+  $1  ($2)"; }
+
+# Path of the linked worktree that has branch $1 checked out, if any.
+wt_of_branch() {
+	git worktree list --porcelain | awk -v ref="branch refs/heads/$1" '
+		/^worktree /{ p = substr($0, 10) }
+		$0 == ref { print p; exit }'
+}
+
+# Remove an agent worktree. Without --force, git refuses if it has modified or
+# untracked files, so nothing unsaved is lost. Returns non-zero if it stays.
+remove_wt() {
+	if [ "$dry_run" -eq 1 ]; then
+		[ -z "$(git -C "$1" status --porcelain 2>/dev/null)" ] || return 1
+	else
+		git worktree remove "$1" 2>/dev/null || return 1
+	fi
+	removed="$removed
+  $1"
+}
+
+# Delete branch $1 (reason $2), removing its agent worktree first if it has one.
+try_delete() {
+	wt=$(wt_of_branch "$1")
+	if [ -n "$wt" ] && [ "$wt" != "$top" ]; then
+		case "$wt" in
+		"$agent_wt_dir"*)
+			if ! remove_wt "$wt"; then
+				add_kept "$1" "its worktree $wt has uncommitted or untracked files"
+				return
+			fi
+			;;
+		*)
+			add_kept "$1" "checked out in worktree $wt"
+			return
+			;;
+		esac
+	fi
+	if [ "$dry_run" -eq 1 ]; then
+		deleted="$deleted
+  $1  ($2, dry run)"
+	elif out=$(git branch -D "$1" 2>&1); then
+		deleted="$deleted
+  $1  ($2)"
+	else
+		add_kept "$1" "delete failed: $(printf '%s' "$out" | head -n 1)"
+	fi
+}
+
+# Agent worktrees with nothing beyond the default branch (for example a detached
+# worktree left by an agent that never committed). Worktrees holding a branch
+# are handled with that branch below.
+while IFS= read -r line; do
+	case "$line" in
+	"worktree $agent_wt_dir"*) wt=${line#worktree } ;;
+	"worktree "*) wt="" ;;
+	"HEAD "*)
+		[ -n "$wt" ] || continue
+		head=${line#HEAD }
+		;;
+	detached)
+		[ -n "$wt" ] || continue
+		if git merge-base --is-ancestor "$head" "$base" 2>/dev/null; then
+			remove_wt "$wt" || add_kept "$wt" "worktree has uncommitted or untracked files"
+		else
+			add_kept "$wt" "detached worktree has commits not on $default"
+		fi
+		wt=""
+		;;
+	esac
+done <<EOF
+$(git worktree list --porcelain)
+EOF
+
+for branch in $(git for-each-ref --format='%(refname:short)' refs/heads/); do
+	[ "$branch" = "$default" ] && continue
+
+	pr=$(gh pr list --head "$branch" --state merged --limit 1 \
+		--json number,headRefOid --jq '.[0] | select(.) | "\(.number) \(.headRefOid)"' 2>/dev/null)
+	if [ -z "$pr" ]; then
+		case "$branch" in
+		worktree-agent-*)
+			if git merge-base --is-ancestor "$branch" "$base"; then
+				try_delete "$branch" "agent worktree branch, nothing beyond $default"
+			else
+				add_kept "$branch" "agent worktree branch with commits not on $default"
+			fi
+			;;
+		*) add_kept "$branch" "no merged PR found" ;;
+		esac
+		continue
+	fi
+	number=${pr%% *}
+	oid=${pr#* }
+
+	# Make sure we have the PR's final commit so we can compare against it.
+	if ! git cat-file -e "$oid^{commit}" 2>/dev/null; then
+		git fetch --quiet origin "pull/$number/head" 2>/dev/null
+	fi
+	if ! git cat-file -e "$oid^{commit}" 2>/dev/null; then
+		add_kept "$branch" "PR #$number merged, but its final commit isn't available to compare"
+		continue
+	fi
+	if ! git merge-base --is-ancestor "$branch" "$oid"; then
+		add_kept "$branch" "has commits that weren't in merged PR #$number"
+		continue
+	fi
+
+	try_delete "$branch" "PR #$number"
+done
+
+if [ -n "$removed" ]; then
+	if [ "$dry_run" -eq 1 ]; then
+		printf 'worktrees removed (dry run):%s\n' "$removed"
+	else
+		printf 'worktrees removed:%s\n' "$removed"
+	fi
+fi
+if [ -n "$deleted" ]; then
+	printf 'deleted:%s\n' "$deleted"
+else
+	echo "deleted: nothing"
+fi
+[ -n "$kept" ] && printf 'kept:%s\n' "$kept"
+exit 0
