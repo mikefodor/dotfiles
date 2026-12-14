@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# agent-workflow-path: print the path of the agent-workflow profile file that applies to the current repo.
+#
+# Usage: agent-workflow-path [--why] <tracker|codehost|conventions>
+#
+# Two profile folders:
+#   ~/.claude/agent-workflow/         the default (personal dotfiles, always installed)
+#   ~/.claude/agent-workflow.local/   an overlay, installed only by another set of dotfiles (e.g. a job's)
+#
+# Lookup order, each file on its own; the first that exists wins:
+#   1. <repo>/.claude/agent-workflow/<name>.md     the current worktree, then the main worktree, so an override kept
+#                                                   out of git still applies inside an agent's worktree
+#   2. <overlay>/<name>.d/<host>.md, then <default>/<name>.d/<host>.md
+#                                                   <host> is the host of `git remote get-url origin`; a host-specific
+#                                                   file beats any general one
+#   3. <overlay>/<name>.md, then <default>/<name>.md
+# Prints the path on stdout. With --why, also prints the source on stderr.
+# Exits 1 and names what is missing when no file applies: callers must stop, never guess.
+set -euo pipefail
+
+why=0
+if [ "${1:-}" = --why ]; then why=1; shift; fi
+name=${1:-}
+case "$name" in
+	tracker | codehost | conventions) ;;
+	*) echo "usage: agent-workflow-path [--why] <tracker|codehost|conventions>" >&2; exit 2 ;;
+esac
+
+default_dir="$HOME/.claude/agent-workflow"
+overlay_dir="$HOME/.claude/agent-workflow.local"
+
+found() {
+	printf '%s\n' "$1"
+	if [ "$why" = 1 ]; then printf 'agent-workflow-path: %s: %s\n' "$name" "$2" >&2; fi
+	exit 0
+}
+
+host=
+if top=$(git rev-parse --show-toplevel 2>/dev/null); then
+	common=$(git rev-parse --path-format=absolute --git-common-dir)
+	main_top=$(dirname "$common")
+	for root in "$top" "$main_top"; do
+		f="$root/.claude/agent-workflow/$name.md"
+		if [ -f "$f" ]; then found "$f" "repo override"; fi
+	done
+
+	if url=$(git remote get-url origin 2>/dev/null); then
+		# git@host:owner/repo, ssh://git@host:22/owner/repo, https://host/owner/repo -> host
+		host=$(printf '%s\n' "$url" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#[:/].*##')
+	fi
+fi
+
+if [ -n "$host" ]; then
+	f="$overlay_dir/$name.d/$host.md"
+	if [ -f "$f" ]; then found "$f" "overlay, host match ($host)"; fi
+	f="$default_dir/$name.d/$host.md"
+	if [ -f "$f" ]; then found "$f" "default, host match ($host)"; fi
+fi
+
+f="$overlay_dir/$name.md"
+if [ -f "$f" ]; then found "$f" "overlay"; fi
+f="$default_dir/$name.md"
+if [ -f "$f" ]; then found "$f" "default"; fi
+
+echo "agent-workflow-path: no $name.md applies: none in the repo's .claude/agent-workflow/, none for host" \
+	"'${host:-unknown}' in $overlay_dir/$name.d/ or $default_dir/$name.d/, and no $name.md in either folder." >&2
+exit 1

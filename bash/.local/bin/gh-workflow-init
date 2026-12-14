@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# gh-workflow-init: prepare the current GitHub repo for the agent workflow (GitHub profile).
+#
+# Usage: gh-workflow-init [--dry-run] [--hooks]
+#
+#   - Creates or updates the workflow labels (gh label create --force: safe to run again).
+#   - Writes .github/ISSUE_TEMPLATE/task.md if it doesn't exist.
+#   - --hooks: writes .githooks/commit-msg (Conventional Commits) if it doesn't exist, and sets core.hooksPath.
+#   - Lists the CLAUDE.md sections the workflow needs that are missing, with a skeleton to fill in.
+# It never commits, pushes or changes repo settings. --dry-run prints what it would do and changes nothing.
+set -euo pipefail
+
+dry=0 hooks=0
+for arg in "$@"; do
+	case "$arg" in
+		--dry-run) dry=1 ;;
+		--hooks) hooks=1 ;;
+		-h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		*) echo "gh-workflow-init: unknown option: $arg" >&2; exit 2 ;;
+	esac
+done
+
+top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "gh-workflow-init: not inside a git repo" >&2; exit 1; }
+cd "$top"
+gh auth status >/dev/null 2>&1 || { echo "gh-workflow-init: gh is not authenticated (gh auth login)" >&2; exit 1; }
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || { echo "gh-workflow-init: no GitHub repo for origin" >&2; exit 1; }
+
+run() {
+	if [ "$dry" = 1 ]; then printf 'would run: %s\n' "$*"; else "$@"; fi
+}
+
+echo "== labels in $repo"
+# name|color|description
+while IFS='|' read -r name color desc; do
+	run gh label create "$name" --color "$color" --description "$desc" --force
+done <<'EOF'
+type:bug|d73a4a|Something isn't working
+type:feature|1d76db|New functionality
+type:chore|c5def5|Maintenance, tooling, docs
+needs:design|5319e7|Needs a design decision before work starts
+status:ready|0e8a16|Fully specified; an agent can pick it up without asking questions
+status:blocked|b60205|Waiting on something else
+EOF
+
+echo "== issue template"
+tpl=.github/ISSUE_TEMPLATE/task.md
+if [ -e "$tpl" ]; then
+	echo "exists, left alone: $tpl"
+elif [ "$dry" = 1 ]; then
+	echo "would write: $tpl"
+else
+	mkdir -p "$(dirname "$tpl")"
+	cat >"$tpl" <<'EOF'
+---
+name: Task
+about: A unit of work, specified well enough to pick up without asking questions
+title: ""
+labels: ""
+assignees: ""
+---
+
+## Goal
+
+<!-- One or two sentences: what outcome this delivers and why it matters. -->
+
+## Scope
+
+**In:**
+
+-
+
+**Out:**
+
+-
+
+## Acceptance criteria
+
+- [ ]
+- [ ]
+
+## How to verify
+
+<!-- Exact commands to run, and what their output should show. Mark any manual check as manual. -->
+
+```sh
+# the project's format, lint and test commands from CLAUDE.md
+```
+
+## Notes
+
+<!-- Decision, links, design references. Dependencies as: Depends on: #N
+     Unresolved questions mean the issue is not status:ready. -->
+EOF
+	echo "wrote: $tpl"
+fi
+
+if [ "$hooks" = 1 ]; then
+	echo "== commit-msg hook"
+	hook=.githooks/commit-msg
+	if [ -e "$hook" ]; then
+		echo "exists, left alone: $hook"
+	elif [ "$dry" = 1 ]; then
+		echo "would write: $hook"
+	else
+		mkdir -p .githooks
+		cat >"$hook" <<'EOF'
+#!/bin/sh
+# commit-msg hook: enforce Conventional Commits (https://www.conventionalcommits.org).
+# Enable once per clone with: git config core.hooksPath .githooks
+
+subject=$(grep -v '^#' "$1" | head -n 1)
+
+# Let merge commits, autosquash commits and git's default revert subject through.
+case "$subject" in
+	"Merge "* | "fixup! "* | "squash! "* | "amend! "* | 'Revert "'*) exit 0 ;;
+esac
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\([^()]+\))?!?: [^ ].*"; then
+	echo "commit-msg: not a Conventional Commit: $subject" >&2
+	echo "Expected: type(optional-scope)!: description" >&2
+	echo "Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert" >&2
+	exit 1
+fi
+
+max_len=71
+if [ "${#subject}" -gt "$max_len" ]; then
+	echo "commit-msg: subject is ${#subject} characters; the limit is $max_len" >&2
+	exit 1
+fi
+EOF
+		chmod +x "$hook"
+		echo "wrote: $hook"
+	fi
+	run git config core.hooksPath .githooks
+fi
+
+echo "== CLAUDE.md sections"
+missing=()
+for h in 'Commands' 'Definition of done' 'Design doc' 'Test conventions'; do
+	grep -qx "## $h" CLAUDE.md 2>/dev/null || missing+=("$h")
+done
+if [ "${#missing[@]}" = 0 ]; then
+	echo "all present"
+else
+	echo "missing: ${missing[*]}. Add these to CLAUDE.md (fill in the project's own values):"
+	cat <<'EOF'
+
+## Commands
+- Build: `...`
+- Test: `...`
+- Lint / format check: `...`
+
+## Definition of done
+A change is done only when <the checks above> pass and you have shown the output.
+
+## Design doc
+`ARCHITECTURE.md` (decision log in section N), or `none`.
+
+## Test conventions
+Where tests live, the style (e.g. table-driven), test helpers to use, and what not to do (e.g. no sleeps to wait
+for state).
+EOF
+fi
+
+echo
+echo "Nothing was committed. Review with: git status"

@@ -47,6 +47,3 @@ Report data (e.g. a `done=Yes` column) is a lead, not proof. Before closing any 
 - Shebangs: `#!/usr/bin/env bash` (resolves to 5.3 here), never `#!/bin/bash`. POSIX scripts use `#!/bin/sh`.
 - Only stop processes you started, by their PID (record `$!` when you start them).
   Never use `pkill` or `killall` with a name or pattern.
-
-## Dash0
-- Do not use Agent0 when using the Dash0 mcp, unless instructed to make use of it.
