@@ -43,6 +43,11 @@ path_add "$GOPATH/bin"
 
 export PATH
 
+## Tmux buffers
+tmuxcpbuf() {
+  tmux show-buffer -b "$1" | pbcopy
+}
+
 if [[ -z "${NVM_DIR}" ]]; then
   export NVM_DIR="$HOME/.nvm"
   [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"                   # This loads nvm
