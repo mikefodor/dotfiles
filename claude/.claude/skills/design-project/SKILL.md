@@ -40,6 +40,9 @@ each came from before the first write. If one doesn't resolve, stop.
 - Every tracker write needs the user's explicit yes on the draft you showed. Never merge.
 - Test, don't reason: a fact the design relies on is **verified** (the command you ran and its output) or
   **assumed**. Run the check when you can; don't send anything private to a public service to do it.
+  Every pinned version (toolchain, dependency, tool) is a verified fact with the command that found it,
+  never a version recalled from memory.
+- Marker lines the agents look for, like the `No CI:` line in step 4, are copied verbatim from this skill.
 - Ask questions in plain text, not in a question dialog: a dialog leaves no room for "what goes wrong".
 
 ## 1. Scope questions
@@ -54,9 +57,11 @@ Ask in numbered batches. Number every question across batches (`#1`, `#2`, ...) 
 - Cover the questions this domain turns on, plus these for every project:
   - each interface a person or program uses (API, protocol, CLI, file format), and its limits;
   - failure behavior: what each kind of failure looks like from outside;
-  - what is out of scope for this version, and what comes right after it;
-  - whether CI exists. If not, the first issue sets it up, unless the brief says no hosted CI: then there is
-    none, and every check runs locally.
+  - what is out of scope for this version, and what comes right after it (skip the second part when the
+    brief already lists what comes later);
+  - CI: whether it exists, and if not, hosted or local checks only. Say what hosted CI costs: a private repo
+    uses the account's limited CI minutes. Hosted: the first issue sets it up. If the brief says no hosted CI,
+    don't ask: there is none, and every check runs locally.
 
 ## 2. Shape
 Once scope is settled, name the main structural choice still open (how the code is divided, who owns which
@@ -107,6 +112,15 @@ Fix what fails before any review:
 - Diagrams and text agree on who enforces each rule.
 - An invariant one part relies on is stated where that part's implementer will read it, or designed away.
 - Entry points (main, CLI) are thin, or have a testable function the tests call.
+- Anything a person reads (CLI help, prompts, messages) has its text or shape in the doc: the usage text,
+  every message and its stream (data on stdout, status and errors on stderr), the wording for a wrong number
+  of arguments, and each exit code.
+- Edge inputs have defined handling: end of input (EOF, Ctrl-D) at every prompt, empty strings, empty flag
+  values (`-name=`).
+- Anything persisted is overwritten atomically, and a named test proves a failed save leaves the old data
+  intact. Whether saving over existing data is allowed is the user's decision, not a default.
+- Every cleanup path says what happens when the cleanup itself fails, and how a test covers it.
+- With no hosted CI, `grep -F 'No CI: the' CLAUDE.md` finds the exact line from step 4.
 - The `## Commands` work on the first issue's scaffold (an empty module may fail them), and a manual check
   measures the program's own exit code, not a wrapper's.
 
@@ -131,8 +145,13 @@ change matches its decision and reports only new problems that would cause a wro
 the user accepts. Stop after this round unless the user asks for another.
 
 ## 7. Draft the split
-Start a general-purpose subagent with no conversation history. Give it the two files and the tracker and
-conventions paths. It drafts the issues and creates nothing. Rules:
+Start a general-purpose subagent with no conversation history. Give it the two files, the tracker and
+conventions paths, and the paths of the implementer agent and the `/orchestrate` skill
+(`~/.claude/agents/implementer.md`, `~/.claude/skills/orchestrate/SKILL.md`). It drafts the issues and creates
+nothing. Rules:
+- No criterion asks for something those two files forbid, such as rebasing or force-pushing.
+- Drafts are named D1, D2, ... and every reference between issues uses those names. Tracker ids aren't known
+  until creation (the design PR may take the next number), so never predict them.
 - Issue 1 sets up the build and CI, with whatever stub makes the `## Commands` pass on an empty project. Every
   other issue depends on it. With no hosted CI, issue 1 sets up the build and local checks only.
 - A criterion that proves CI fails on a bad change uses the code host's pr.create_draft against the issue's
@@ -156,7 +175,9 @@ Ask the user to merge it and to tell you when it's done. Never merge.
 ## 9. Create the issues
 After the user says it's merged, fetch and confirm the design doc is on the default branch. Then create the
 approved issues in dependency order (**tracker write**, new), so each dependency names an issue that exists.
-Use the tracker's body format. List the ids with their states.
+Use the tracker's body format, and replace each Dn with the real id as you create. A body that names a later
+draft gets edited once that draft exists (**tracker write**, id). Then check no body still contains a Dn.
+List the ids with their states.
 Then comment on the brief issue (**tracker comment**, after the user's yes on the text): the main decisions in a
 few lines, the PR, and the issue ids. The PR's merge closes it.
 
