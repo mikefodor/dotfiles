@@ -133,7 +133,8 @@ build avoids it.
 ## Merge gate
 Never merge. Say exactly **"Ready to merge"** for a PR only when every agent working on it has
 finished, verify reports no open Important findings (or was skipped because the review posted no
-findings), and CI is green on its latest commit. If anything is still running, say so. Remind
+findings), and CI is green on its latest commit. If `CLAUDE.md` says "No CI:", the builder's local
+Definition-of-done results on the latest commit stand in for CI. If anything is still running, say so. Remind
 the user of any manual check in the issue's How to verify. With several PRs, the user merges one
 at a time.
 

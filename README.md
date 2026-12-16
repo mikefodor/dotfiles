@@ -12,10 +12,10 @@ each checkpoint. It is the general version of the workflow built in
 
 | Piece | Where | What it does |
 |---|---|---|
-| Skills | `claude/.claude/skills/` | `/design-issue` turns a rough issue into one that's ready to build. `/orchestrate` runs plan → build → review → fix → verify, and stops before merge |
+| Skills | `claude/.claude/skills/` | `/design-project` takes a brief to a reviewed design doc and a set of ready issues. `/design-issue` turns a rough issue into one that's ready to build. `/orchestrate` runs plan → build → review → fix → verify, and stops before merge |
 | Agents | `claude/.claude/agents/` | `planner`, `implementer`, `reviewer`, `issue-unblocker` |
 | Default profile | `claude/.claude/agent-workflow/` | How to talk to the tracker (GitHub Issues), the code host (GitHub), and the commit and branch conventions |
-| Scripts | `bash/.local/bin/` | `agent-workflow-path` picks the profile file that applies; `gh-workflow-init` sets up a GitHub repo (labels, issue template, optional commit hook) |
+| Scripts | `bash/.local/bin/` | `agent-workflow-path` picks the profile file that applies; `gh-workflow-init` sets up a GitHub repo (labels, issue template, optional commit hook, optional design brief issue, `--no-ci` for local checks only) |
 
 The agents and skills never hard-code a tracker, code host or naming rule. They ask `agent-workflow-path` for the
 right profile file and follow its commands, so the same workflow can run against a different setup (e.g. Jira, or

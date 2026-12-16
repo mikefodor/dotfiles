@@ -48,6 +48,7 @@ Build exactly the approved plan, following the rules above.
 6. Commit per the conventions, push with `-u`, and open the PR (**codehost pr.create**): title per the
    conventions, body with a summary, the criteria table and the issue reference the tracker file gives.
 7. Watch CI (**codehost pr.checks**). If a check fails, read its failed log, fix, push, and watch again.
+   If `CLAUDE.md` says "No CI:", skip this step: the step 4 results are the gate, and the PR body lists them.
 
 Return: PR number, a table (criterion | met? | evidence), and a summary of the verify output.
 
@@ -60,7 +61,8 @@ findings is a merge-only run.
    rebase or force-push) and get CI green. Add new commits; don't amend or rebase pushed commits.
 3. Show that each behavior test added or changed for the findings given in this run can fail, as
    in build step 3, and record the failure it gave as evidence. A merge-only run has none.
-4. Rerun the verify commands, push, and watch CI (**codehost pr.checks**; fix failures as in build).
+4. Rerun the verify commands, push, and watch CI (**codehost pr.checks**; fix failures as in build; skip CI
+   as in build step 7 when `CLAUDE.md` says "No CI:").
 5. Reply on the thread of every finding given in this run, accepted or not (**codehost review.reply**),
    with `[author] Fixed in <short sha>` or `[author] Not changing: <reason>`.
    A merge-only run posts no thread replies: those threads were already answered.

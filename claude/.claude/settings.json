@@ -28,7 +28,8 @@
       "Bash(gh issue comment:*)",
       "Bash(gh issue edit:*)",
       "Bash(gh pr create:*)",
-      "Bash(gh api repos/{owner}/{repo}/pulls/:*)"
+      "Bash(gh api repos/{owner}/{repo}/pulls/:*)",
+      "Bash(agent-workflow-path:*)"
     ],
     "defaultMode": "auto"
   },

@@ -1,24 +1,33 @@
 #!/usr/bin/env bash
 # gh-workflow-init: prepare the current GitHub repo for the agent workflow (GitHub profile).
 #
-# Usage: gh-workflow-init [--dry-run] [--hooks]
+# Usage: gh-workflow-init [--dry-run] [--hooks] [--brief [--no-ci]]
 #
 #   - Creates or updates the workflow labels (gh label create --force: safe to run again).
 #   - Writes .github/ISSUE_TEMPLATE/task.md if it doesn't exist.
 #   - --hooks: writes .githooks/commit-msg (Conventional Commits) if it doesn't exist, and sets core.hooksPath.
+#   - --brief: creates the issue 'docs: design v1' (type:chore, needs:design) with the brief headings, for
+#     /design-project, unless an open issue with that title exists.
+#   - --no-ci (with --brief): adds 'No hosted CI' to the brief's Constraints, so the design uses local checks only.
 #   - Lists the CLAUDE.md sections the workflow needs that are missing, with a skeleton to fill in.
 # It never commits, pushes or changes repo settings. --dry-run prints what it would do and changes nothing.
 set -euo pipefail
 
-dry=0 hooks=0
+dry=0 hooks=0 brief=0 no_ci=0
 for arg in "$@"; do
 	case "$arg" in
 		--dry-run) dry=1 ;;
 		--hooks) hooks=1 ;;
-		-h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		--brief) brief=1 ;;
+		--no-ci) no_ci=1 ;;
+		-h | --help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) echo "gh-workflow-init: unknown option: $arg" >&2; exit 2 ;;
 	esac
 done
+if [ "$no_ci" = 1 ] && [ "$brief" = 0 ]; then
+	echo "gh-workflow-init: --no-ci needs --brief" >&2; exit 2
+fi
+no_ci_line='- No hosted CI (no GitHub Actions). Every check runs locally.'
 
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "gh-workflow-init: not inside a git repo" >&2; exit 1; }
 cd "$top"
@@ -133,6 +142,50 @@ EOF
 		echo "wrote: $hook"
 	fi
 	run git config core.hooksPath .githooks
+fi
+
+if [ "$brief" = 1 ]; then
+	echo "== design brief issue"
+	title='docs: design v1'
+	url=$(gh issue list --state open --search "in:title \"$title\"" --json title,url \
+		--jq ".[] | select(.title == \"$title\") | .url" | head -n 1)
+	if [ -n "$url" ]; then
+		echo "exists, left alone: $url"
+		if [ "$no_ci" = 1 ]; then echo "add this line under its ## Constraints yourself: $no_ci_line"; fi
+	elif [ "$dry" = 1 ]; then
+		echo "would create issue: $title (type:chore, needs:design)"
+		if [ "$no_ci" = 1 ]; then echo "with constraint: $no_ci_line"; fi
+	else
+		body=$(mktemp)
+		cat >"$body" <<'EOF'
+Brief for /design-project. Fill in what you know; only Purpose is required. The design session asks about the rest.
+
+## Purpose
+What it is, who uses it, and why it should exist.
+
+## Must have
+What this version has to do, as behavior someone can see.
+
+## Constraints
+Language, dependencies, platforms, deadlines, anything fixed.
+
+## Out of scope
+What this version will not do, even if it seems obvious.
+
+## Later
+Things you expect to want after this version.
+
+## Open questions
+Anything you haven't decided and want the design to ask about.
+EOF
+		if [ "$no_ci" = 1 ]; then
+			awk -v line="$no_ci_line" '{ print } /^Language, dependencies/ { print line }' "$body" >"$body.new"
+			mv "$body.new" "$body"
+		fi
+		url=$(gh issue create --title "$title" --body-file "$body" --label type:chore --label needs:design)
+		rm -f "$body"
+		echo "created: $url"
+	fi
 fi
 
 echo "== CLAUDE.md sections"

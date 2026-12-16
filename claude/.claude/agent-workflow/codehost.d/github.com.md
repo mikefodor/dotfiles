@@ -17,6 +17,14 @@ Use exactly these commands. If an operation you need is not here, stop and repor
 ## Pull requests
 - **pr.create:** `gh pr create --title '<title>' --body-file <file>`, with the body in a `mktemp` file outside the
   checkout.
+- **pr.create_draft:** `gh pr create --draft --base <issue branch> --head <throwaway branch> --title '<title>' --body-file <file>`.
+  Only to prove CI fails on a deliberately bad change, when an acceptance criterion asks for it.
+  The base is the issue's branch, never the default branch.
+  Push the throwaway commit without a local branch: `git push origin HEAD:refs/heads/<throwaway branch>` from a detached HEAD.
+- **pr.close:** `gh pr close P --comment '<why>'`, then `git push origin --delete <throwaway branch>`.
+  Only for a PR made with pr.create_draft, in the same run, after its failing check run is linked in the real PR.
+  Never pass `--delete-branch`: it fails in a worktree.
+- **pr.edit_body:** `gh pr edit P --body-file <file>`, with the body in a `mktemp` file outside the checkout.
 - **pr.read:** `gh pr view P --json number,title,body,headRefOid,commits`. The linked issue is the `Closes #N` line.
 - **pr.diff:** `gh pr diff P`
 - **pr.fetch_head:** `git fetch origin pull/P/head`. The head sha is `headRefOid` from `pr.read`.
