@@ -31,6 +31,9 @@ each came from before the first write. If one doesn't resolve, stop.
 6. Read the brief issue and its comments (**tracker read**). Its id names the branch, and the PR closes it.
    It needs at least the purpose: who uses the project, and why it exists. If that is missing, ask for it.
    Everything else that is thin (constraints, out of scope, open questions) becomes scope questions in step 1.
+7. If the repo or the brief is infrastructure as code (Terraform, CDK, Pulumi, CloudFormation), stop and tell
+   the user this skill hasn't been designed or tested for IaC (no plan review, no apply step). Continue only if
+   they say so.
 
 ## Hard rules
 - No code. The only repo files you write are the design doc and `CLAUDE.md`, on the design branch.

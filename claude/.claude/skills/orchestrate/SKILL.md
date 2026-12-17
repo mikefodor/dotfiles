@@ -39,6 +39,9 @@ Check all of these, then show one short table: item | result. If any fails, stop
 - Each issue is in the `ready` state (**tracker read**).
 - The checkout is clean, on the default branch (**codehost default_branch**), and up to date with `origin`.
 - Worktree isolation is available. If you cannot use it, stop and tell the user before starting anything.
+- The repo is not infrastructure as code (`*.tf`, `cdk.json`, `Pulumi.yaml`, CloudFormation templates). If it
+  is, stop and tell the user this workflow hasn't been designed or tested for IaC (no plan review, no apply
+  step). Continue only if they say so.
 
 ## Asking the user for decisions
 - Number every item with its issue: `#<issue>-1`, `#<issue>-2`, ...
